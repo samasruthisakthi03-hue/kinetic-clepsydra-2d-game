@@ -92,19 +92,34 @@ const PUZZLE_LAYOUTS = {
         id: "pipe-3",
         from: "chamber-1",
         to: "chamber-2",
-        flowRate: 8,
+        flowRate: 7,
         active: true,
         blocked: false,
         gateOpen: true,
+        startRatio: 0.35,
+        endRatio: 0.55,
       },
       {
         id: "pipe-4",
         from: "chamber-2",
         to: "target",
-        flowRate: 9,
+        flowRate: 8,
         active: true,
         blocked: false,
         gateOpen: true,
+        startRatio: 0.55,
+        endRatio: 0.42,
+      },
+      {
+        id: "pipe-5",
+        from: "chamber-1",
+        to: "target",
+        flowRate: 6,
+        active: true,
+        blocked: false,
+        gateOpen: true,
+        startRatio: 0.82,
+        endRatio: 0.78,
       },
     ],
   },
@@ -124,17 +139,26 @@ function getVesselById(id) {
   return vessels.find((v) => v.id === id) || null;
 }
 
-function getGatePosition(conn) {
+function getConnectionEndpoints(conn) {
   const fromVessel = getVesselById(conn.from);
   const toVessel = getVesselById(conn.to);
   if (!fromVessel || !toVessel) return null;
-  const startX = fromVessel.x + fromVessel.width;
-  const startY = fromVessel.y + fromVessel.height * 0.72;
-  const endX = toVessel.x;
-  const endY = toVessel.y + toVessel.height * 0.55;
+  const startRatio = conn.startRatio ?? 0.72;
+  const endRatio = conn.endRatio ?? 0.55;
   return {
-    x: (startX + endX) / 2,
-    y: (startY + endY) / 2,
+    startX: fromVessel.x + fromVessel.width,
+    startY: fromVessel.y + fromVessel.height * startRatio,
+    endX: toVessel.x,
+    endY: toVessel.y + toVessel.height * endRatio,
+  };
+}
+
+function getGatePosition(conn) {
+  const pts = getConnectionEndpoints(conn);
+  if (!pts) return null;
+  return {
+    x: (pts.startX + pts.endX) / 2,
+    y: (pts.startY + pts.endY) / 2,
   };
 }
 
@@ -434,14 +458,10 @@ function drawWallsAndGround() {
 
 function drawClepsydraMechanism() {
   for (const conn of connections) {
-    const fromVessel = getVesselById(conn.from);
-    const toVessel = getVesselById(conn.to);
-    if (!fromVessel || !toVessel) continue;
+    const pts = getConnectionEndpoints(conn);
+    if (!pts) continue;
 
-    const startX = fromVessel.x + fromVessel.width;
-    const startY = fromVessel.y + fromVessel.height * 0.72;
-    const endX = toVessel.x;
-    const endY = toVessel.y + toVessel.height * 0.55;
+    const { startX, startY, endX, endY } = pts;
     const midX = (startX + endX) / 2;
 
     // Outer pipe casing
