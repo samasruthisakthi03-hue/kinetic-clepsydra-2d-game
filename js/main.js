@@ -135,6 +135,80 @@ const PUZZLE_LAYOUTS = {
   },
 };
 
+const LEVELS = [
+  {
+    name: "Basic Flow",
+    timeLimit: 90,
+    vessels: [
+      { id: "source", label: "SOURCE", x: 140, y: 170, width: 130, height: 220, capacity: 100, waterLevel: 90, targetLevel: null },
+      { id: "chamber", label: "CHAMBER", x: 415, y: 220, width: 130, height: 200, capacity: 100, waterLevel: 10, targetLevel: null },
+      { id: "target", label: "TARGET", x: 690, y: 260, width: 130, height: 210, capacity: 100, waterLevel: 0, targetLevel: 70 },
+    ],
+    connections: [
+      { id: "pipe-1", from: "source", to: "chamber", flowRate: 9, active: true, blocked: false, gateOpen: true },
+      { id: "pipe-2", from: "chamber", to: "target", flowRate: 8, active: true, blocked: false, gateOpen: true },
+    ],
+    obstacles: [],
+  },
+  {
+    name: "Gate Control",
+    timeLimit: 100,
+    vessels: [
+      { id: "res-a", label: "RESERVOIR A", x: 100, y: 145, width: 115, height: 170, capacity: 100, waterLevel: 80, targetLevel: null },
+      { id: "res-b", label: "RESERVOIR B", x: 100, y: 345, width: 115, height: 155, capacity: 80, waterLevel: 60, targetLevel: null },
+      { id: "mixer", label: "MIXER", x: 390, y: 230, width: 125, height: 195, capacity: 120, waterLevel: 10, targetLevel: null },
+      { id: "target", label: "TARGET", x: 700, y: 260, width: 130, height: 210, capacity: 120, waterLevel: 0, targetLevel: 90 },
+    ],
+    connections: [
+      { id: "pipe-1", from: "res-a", to: "mixer", flowRate: 8, active: true, blocked: false, gateOpen: true },
+      { id: "pipe-2", from: "res-b", to: "mixer", flowRate: 7, active: true, blocked: false, gateOpen: false },
+      { id: "pipe-3", from: "mixer", to: "target", flowRate: 9, active: true, blocked: false, gateOpen: true },
+    ],
+    obstacles: [],
+  },
+  {
+    name: "Split Lanes",
+    timeLimit: 110,
+    vessels: [
+      { id: "source", label: "SOURCE", x: 100, y: 210, width: 120, height: 220, capacity: 120, waterLevel: 110, targetLevel: null },
+      { id: "mixer", label: "SPLITTER", x: 360, y: 220, width: 120, height: 200, capacity: 100, waterLevel: 20, targetLevel: null },
+      { id: "target-a", label: "TARGET A", x: 690, y: 145, width: 120, height: 165, capacity: 80, waterLevel: 0, targetLevel: 45 },
+      { id: "target-b", label: "TARGET B", x: 690, y: 340, width: 120, height: 165, capacity: 80, waterLevel: 0, targetLevel: 45 },
+    ],
+    connections: [
+      { id: "pipe-1", from: "source", to: "mixer", flowRate: 10, active: true, blocked: false, gateOpen: true },
+      { id: "pipe-2", from: "mixer", to: "target-a", flowRate: 7, active: true, blocked: false, gateOpen: true, startRatio: 0.35, endRatio: 0.55 },
+      { id: "pipe-3", from: "mixer", to: "target-b", flowRate: 7, active: true, blocked: false, gateOpen: true, startRatio: 0.78, endRatio: 0.55 },
+    ],
+    obstacles: [],
+  },
+  {
+    name: "Gravity & Wind",
+    timeLimit: 120,
+    vessels: [
+      { id: "source", label: "SOURCE", x: 100, y: 200, width: 115, height: 220, capacity: 120, waterLevel: 100, targetLevel: null },
+      { id: "lower", label: "LOWER", x: 350, y: 250, width: 120, height: 190, capacity: 100, waterLevel: 10, targetLevel: null },
+      { id: "target-a", label: "TARGET A", x: 560, y: 155, width: 110, height: 165, capacity: 90, waterLevel: 0, targetLevel: 50 },
+      { id: "target-b", label: "TARGET B", x: 745, y: 280, width: 120, height: 200, capacity: 90, waterLevel: 0, targetLevel: 45 },
+    ],
+    connections: [
+      { id: "pipe-1", from: "source", to: "lower", flowRate: 9, active: true, blocked: false, gateOpen: true },
+      { id: "pipe-2", from: "lower", to: "target-a", flowRate: 7, active: true, blocked: false, gateOpen: true, startRatio: 0.35, endRatio: 0.55 },
+      { id: "pipe-3", from: "target-a", to: "target-b", flowRate: 8, active: true, blocked: false, gateOpen: true, startRatio: 0.55, endRatio: 0.42 },
+      { id: "pipe-4", from: "lower", to: "target-b", flowRate: 8, active: true, blocked: false, gateOpen: true, startRatio: 0.82, endRatio: 0.78 },
+    ],
+    obstacles: [
+      { id: "obs-1", label: "BLOCKED", x: 500, y: 225, width: 24, height: 44 },
+    ],
+  },
+  {
+    name: "Kinetic Master",
+    timeLimit: 120,
+    ...PUZZLE_LAYOUTS.multiVessel,
+  },
+];
+
+let currentLevelIndex = 0;
 let vessels = [];
 let connections = [];
 let obstacles = [];
@@ -145,11 +219,11 @@ function loadPuzzleLayout(layout) {
   obstacles = (layout.obstacles || []).map((o) => ({ ...o }));
 }
 
-const LEVEL_TIME_LIMIT = 120;
+loadPuzzleLayout(LEVELS[currentLevelIndex]);
 
 const levelState = {
   score: 0,
-  remainingTime: LEVEL_TIME_LIMIT,
+  remainingTime: LEVELS[currentLevelIndex].timeLimit,
   status: "playing", // "playing" | "won" | "lost"
   awardedTargets: new Set(),
   syncScoreAccumulator: 0,
@@ -163,18 +237,22 @@ function formatTime(seconds) {
 }
 
 function resetPuzzle() {
-  loadPuzzleLayout(PUZZLE_LAYOUTS.multiVessel);
+  const layout = LEVELS[currentLevelIndex];
+  loadPuzzleLayout(layout);
   gravityIndex = 0;
   mechanism.momentum = 0;
   crank.angularVelocity = 0;
   levelState.score = 0;
-  levelState.remainingTime = LEVEL_TIME_LIMIT;
+  levelState.remainingTime = layout.timeLimit;
   levelState.status = "playing";
   levelState.awardedTargets.clear();
   levelState.syncScoreAccumulator = 0;
 }
 
-loadPuzzleLayout(PUZZLE_LAYOUTS.multiVessel);
+function nextLevel() {
+  currentLevelIndex = (currentLevelIndex + 1) % LEVELS.length;
+  resetPuzzle();
+}
 
 const GRAVITY_DIRECTIONS = ["DOWN", "LEFT", "UP", "RIGHT"];
 let gravityIndex = 0;
@@ -334,6 +412,9 @@ window.addEventListener("keydown", (e) => {
   }
   if (e.code === "KeyR") {
     resetPuzzle();
+  }
+  if (e.code === "KeyN") {
+    nextLevel();
   }
   if (e.code.startsWith("Digit")) {
     const num = parseInt(e.code.replace("Digit", ""), 10);
@@ -844,27 +925,29 @@ function drawVessels() {
 
 function drawObjectiveHUD() {
   const status = getPuzzleStatus();
+  const levelNum = currentLevelIndex + 1;
+  const levelName = LEVELS[currentLevelIndex].name;
   ctx.save();
   ctx.textAlign = "center";
   ctx.font = "bold 14px system-ui, -apple-system, sans-serif";
   if (levelState.status === "won") {
     ctx.fillStyle = "#10b981";
     ctx.fillText(
-      `LEVEL COMPLETE! Score: ${levelState.score}  |  Time Left: ${formatTime(levelState.remainingTime)}  |  [R] Reset`,
+      `LEVEL ${levelNum}/5 (${levelName}) COMPLETE!  |  [N] Next Level  |  [R] Replay`,
       GAME_WIDTH / 2,
       98
     );
   } else if (levelState.status === "lost") {
     ctx.fillStyle = "#ef4444";
     ctx.fillText(
-      `TIME'S UP! Score: ${levelState.score}  |  [R] Retry Level`,
+      `LEVEL ${levelNum}/5 FAILED!  |  [R] Retry  |  [N] Next Level`,
       GAME_WIDTH / 2,
       98
     );
   } else {
     ctx.fillStyle = "#fbbf24";
     ctx.fillText(
-      `Objective: Fill both targets (${status.satisfiedCount} / ${status.totalTargets})  |  [R] Reset`,
+      `Level ${levelNum}/5: ${levelName} — Targets (${status.satisfiedCount}/${status.totalTargets})  |  [R] Reset  [N] Next`,
       GAME_WIDTH / 2,
       98
     );
@@ -925,7 +1008,7 @@ function drawGameOverOverlay() {
 
   ctx.fillStyle = "#94a3b8";
   ctx.font = "14px system-ui, -apple-system, sans-serif";
-  ctx.fillText("Press [R] to Play Again", GAME_WIDTH / 2, boxY + 114);
+  ctx.fillText(isWin ? "Press [N] for Next Level or [R] to Replay" : "Press [R] to Play Again", GAME_WIDTH / 2, boxY + 114);
   ctx.restore();
 }
 
