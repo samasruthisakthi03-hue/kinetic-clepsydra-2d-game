@@ -409,8 +409,20 @@ function updateMomentum(dt) {
   mechanism.gearAngle += (0.2 + mechanism.momentum * 2.8) * dt;
 }
 
+function getTimingState() {
+  const windStrong = windState.currentStrength >= 0.5;
+  const momentumReady = mechanism.momentum >= 0.4;
+  const inSync = windStrong || momentumReady;
+  return {
+    inSync,
+    multiplier: inSync ? 1.5 : 1.0,
+    label: inSync ? "SYNC WINDOW: +50% FLOW" : "CALM: WAIT FOR GUST OR CRANK",
+  };
+}
+
 function updateClepsydra(dt) {
-  const flowBoost = 1 + mechanism.momentum * mechanism.maxFlowBoost;
+  const timing = getTimingState();
+  const flowBoost = (1 + mechanism.momentum * mechanism.maxFlowBoost) * timing.multiplier;
   for (const conn of connections) {
     if (!isConnectionFlowing(conn)) continue;
     const pair = getActiveFlowPair(conn);
@@ -883,6 +895,37 @@ function drawWindIndicator() {
   ctx.restore();
 }
 
+function drawTimingIndicator() {
+  const timing = getTimingState();
+  const x = crank.x - 75;
+  const y = crank.y + crank.radius + 34;
+  const width = 150;
+
+  ctx.save();
+  // Momentum / Sync bar
+  ctx.fillStyle = "#1e293b";
+  ctx.strokeStyle = timing.inSync ? "#10b981" : "#475569";
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(x, y, width, 6);
+  ctx.strokeRect(x, y, width, 6);
+
+  // Sync threshold marker at 40%
+  const markerX = x + width * 0.4;
+  ctx.fillStyle = "#fbbf24";
+  ctx.fillRect(markerX - 1, y - 2, 2, 10);
+
+  // Current momentum fill
+  ctx.fillStyle = timing.inSync ? "#10b981" : "#64748b";
+  ctx.fillRect(x + 1, y + 1, (width - 2) * mechanism.momentum, 4);
+
+  // Timing status text
+  ctx.fillStyle = timing.inSync ? "#6ee7b7" : "#94a3b8";
+  ctx.font = "bold 10px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(timing.label, crank.x, y + 18);
+  ctx.restore();
+}
+
 function render() {
   ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
 
@@ -891,6 +934,7 @@ function render() {
   drawClepsydraMechanism();
   drawVessels();
   drawCrank();
+  drawTimingIndicator();
   drawGravityIndicator();
   drawWindIndicator();
 
