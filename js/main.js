@@ -10,26 +10,115 @@ canvas.height = GAME_HEIGHT;
 let lastTime = 0;
 let elapsed = 0;
 
-const connections = [
-  {
-    id: "pipe-1",
-    from: "source",
-    to: "chamber",
-    flowRate: 8,
-    active: true,
-    blocked: false,
-    gateOpen: true,
+const PUZZLE_LAYOUTS = {
+  multiVessel: {
+    vessels: [
+      {
+        id: "source-a",
+        label: "RESERVOIR A",
+        x: 90,
+        y: 140,
+        width: 110,
+        height: 170,
+        capacity: 100,
+        waterLevel: 90,
+        targetLevel: null,
+      },
+      {
+        id: "source-b",
+        label: "RESERVOIR B",
+        x: 90,
+        y: 350,
+        width: 110,
+        height: 150,
+        capacity: 80,
+        waterLevel: 60,
+        targetLevel: null,
+      },
+      {
+        id: "chamber-1",
+        label: "MIXER",
+        x: 335,
+        y: 220,
+        width: 120,
+        height: 190,
+        capacity: 120,
+        waterLevel: 20,
+        targetLevel: null,
+      },
+      {
+        id: "chamber-2",
+        label: "BUFFER",
+        x: 555,
+        y: 160,
+        width: 110,
+        height: 160,
+        capacity: 90,
+        waterLevel: 10,
+        targetLevel: null,
+      },
+      {
+        id: "target",
+        label: "TARGET",
+        x: 745,
+        y: 280,
+        width: 125,
+        height: 210,
+        capacity: 120,
+        waterLevel: 0,
+        targetLevel: 95,
+      },
+    ],
+    connections: [
+      {
+        id: "pipe-1",
+        from: "source-a",
+        to: "chamber-1",
+        flowRate: 7,
+        active: true,
+        blocked: false,
+        gateOpen: true,
+      },
+      {
+        id: "pipe-2",
+        from: "source-b",
+        to: "chamber-1",
+        flowRate: 6,
+        active: true,
+        blocked: false,
+        gateOpen: true,
+      },
+      {
+        id: "pipe-3",
+        from: "chamber-1",
+        to: "chamber-2",
+        flowRate: 8,
+        active: true,
+        blocked: false,
+        gateOpen: true,
+      },
+      {
+        id: "pipe-4",
+        from: "chamber-2",
+        to: "target",
+        flowRate: 9,
+        active: true,
+        blocked: false,
+        gateOpen: true,
+      },
+    ],
   },
-  {
-    id: "pipe-2",
-    from: "chamber",
-    to: "target",
-    flowRate: 6,
-    active: true,
-    blocked: false,
-    gateOpen: true,
-  },
-];
+};
+
+let vessels = [];
+let connections = [];
+
+function loadPuzzleLayout(layout) {
+  vessels = layout.vessels.map((v) => ({ ...v }));
+  connections = layout.connections.map((c) => ({ ...c }));
+}
+
+loadPuzzleLayout(PUZZLE_LAYOUTS.multiVessel);
 
 function getVesselById(id) {
   return vessels.find((v) => v.id === id) || null;
@@ -102,8 +191,12 @@ function getCanvasPoint(clientX, clientY) {
 window.addEventListener("keydown", (e) => {
   if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = true;
   if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = true;
-  if (e.code === "Digit1") toggleGate(0);
-  if (e.code === "Digit2") toggleGate(1);
+  if (e.code.startsWith("Digit")) {
+    const num = parseInt(e.code.replace("Digit", ""), 10);
+    if (num >= 1 && num <= connections.length) {
+      toggleGate(num - 1);
+    }
+  }
 });
 
 window.addEventListener("keyup", (e) => {
@@ -218,41 +311,6 @@ const WALL_WIDTH = 48;
 const CEILING_HEIGHT = 36;
 const GROUND_HEIGHT = 64;
 
-const vessels = [
-  {
-    id: "source",
-    label: "SOURCE",
-    x: 140,
-    y: 170,
-    width: 140,
-    height: 240,
-    capacity: 100,
-    waterLevel: 85,
-    targetLevel: null,
-  },
-  {
-    id: "chamber",
-    label: "CHAMBER",
-    x: 410,
-    y: 230,
-    width: 140,
-    height: 210,
-    capacity: 100,
-    waterLevel: 25,
-    targetLevel: null,
-  },
-  {
-    id: "target",
-    label: "TARGET",
-    x: 680,
-    y: 260,
-    width: 140,
-    height: 220,
-    capacity: 100,
-    waterLevel: 0,
-    targetLevel: 75,
-  },
-];
 
 function drawGear(cx, cy, outerRadius, innerRadius, teeth, angle, color) {
   ctx.save();
