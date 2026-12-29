@@ -17,6 +17,7 @@ const connections = [
     to: "chamber",
     flowRate: 8,
     active: true,
+    blocked: false,
   },
   {
     id: "pipe-2",
@@ -24,11 +25,20 @@ const connections = [
     to: "target",
     flowRate: 6,
     active: true,
+    blocked: false,
   },
 ];
 
 function getVesselById(id) {
   return vessels.find((v) => v.id === id) || null;
+}
+
+function isConnectionFlowing(conn) {
+  if (!conn || !conn.active || conn.blocked) return false;
+  const fromVessel = getVesselById(conn.from);
+  const toVessel = getVesselById(conn.to);
+  if (!fromVessel || !toVessel) return false;
+  return fromVessel.waterLevel > 0.01 && toVessel.waterLevel < toVessel.capacity - 0.01;
 }
 
 function transferWater(fromVessel, toVessel, amount) {
@@ -45,7 +55,7 @@ function transferWater(fromVessel, toVessel, amount) {
 
 function updateClepsydra(dt) {
   for (const conn of connections) {
-    if (!conn.active) continue;
+    if (!isConnectionFlowing(conn)) continue;
     const fromVessel = getVesselById(conn.from);
     const toVessel = getVesselById(conn.to);
     transferWater(fromVessel, toVessel, conn.flowRate * dt);
@@ -247,11 +257,8 @@ function drawClepsydraMechanism() {
     ctx.lineWidth = 8;
     ctx.stroke();
 
-    // Animated water stream when flowing
-    const isFlowing =
-      conn.active &&
-      fromVessel.waterLevel > 0.01 &&
-      toVessel.waterLevel < toVessel.capacity - 0.01;
+    // Animated water stream and droplets when flowing
+    const isFlowing = isConnectionFlowing(conn);
 
     if (isFlowing) {
       ctx.strokeStyle = "rgba(45, 212, 191, 0.85)";
@@ -260,12 +267,37 @@ function drawClepsydraMechanism() {
       ctx.lineDashOffset = -elapsed * 60;
       ctx.stroke();
       ctx.setLineDash([]);
+
+      // Smooth moving water droplets along the pipe path
+      const seg1 = Math.abs(midX - startX);
+      const seg2 = Math.abs(endY - startY);
+      const seg3 = Math.abs(endX - midX);
+      const totalLen = seg1 + seg2 + seg3;
+
+      ctx.fillStyle = "#99f6e4";
+      for (let i = 0; i < 3; i++) {
+        const dist = ((elapsed * 90 + (i * totalLen) / 3) % totalLen);
+        let dx, dy;
+        if (dist <= seg1) {
+          dx = startX + dist;
+          dy = startY;
+        } else if (dist <= seg1 + seg2) {
+          dx = midX;
+          dy = startY + (endY >= startY ? 1 : -1) * (dist - seg1);
+        } else {
+          dx = midX + (dist - seg1 - seg2);
+          dy = endY;
+        }
+        ctx.beginPath();
+        ctx.arc(dx, dy, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     // Valve node at pipe midpoint
     const valveY = (startY + endY) / 2;
     ctx.fillStyle = "#1e293b";
-    ctx.strokeStyle = isFlowing ? "#2dd4bf" : "#64748b";
+    ctx.strokeStyle = conn.blocked || !conn.active ? "#ef4444" : isFlowing ? "#2dd4bf" : "#64748b";
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.arc(midX, valveY, 11, 0, Math.PI * 2);
