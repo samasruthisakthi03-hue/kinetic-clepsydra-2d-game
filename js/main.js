@@ -257,6 +257,9 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     rotateGravity(1);
   }
+  if (e.code === "KeyW") {
+    cycleWind();
+  }
   if (e.code.startsWith("Digit")) {
     const num = parseInt(e.code.replace("Digit", ""), 10);
     if (num >= 1 && num <= connections.length) {
@@ -276,6 +279,12 @@ canvas.addEventListener("mousedown", (e) => {
   // Check if player clicked the gravity compass
   if (Math.hypot(pt.x - 102, pt.y - 82) <= 28) {
     rotateGravity(1);
+    return;
+  }
+
+  // Check if player clicked the wind indicator
+  if (pt.x >= GAME_WIDTH - 220 && pt.x <= GAME_WIDTH - 56 && pt.y >= 54 && pt.y <= 108) {
+    cycleWind();
     return;
   }
 
@@ -344,6 +353,22 @@ function updateCrank(dt) {
   }
 }
 
+const WIND_PRESETS = [
+  { label: "CALM", strength: 0.0 },
+  { label: "BREEZE", strength: 0.4 },
+  { label: "STRONG", strength: 0.75 },
+  { label: "GALE", strength: 1.0 },
+];
+let windPresetIndex = 1;
+
+function getWind() {
+  return WIND_PRESETS[windPresetIndex];
+}
+
+function cycleWind() {
+  windPresetIndex = (windPresetIndex + 1) % WIND_PRESETS.length;
+}
+
 const mechanism = {
   momentum: 0,
   gearAngle: 0,
@@ -354,10 +379,14 @@ const mechanism = {
 
 function updateMomentum(dt) {
   const isCranking = Math.abs(crank.angularVelocity) > 0.1 || crank.isDragging;
+  const windTarget = getWind().strength * 0.45;
+
   if (isCranking) {
     mechanism.momentum = Math.min(1, mechanism.momentum + mechanism.accelRate * dt);
+  } else if (mechanism.momentum > windTarget) {
+    mechanism.momentum = Math.max(windTarget, mechanism.momentum - mechanism.decayRate * dt);
   } else {
-    mechanism.momentum = Math.max(0, mechanism.momentum - mechanism.decayRate * dt);
+    mechanism.momentum = Math.min(windTarget, mechanism.momentum + mechanism.accelRate * 0.5 * dt);
   }
   mechanism.gearAngle += (0.2 + mechanism.momentum * 2.8) * dt;
 }
@@ -791,6 +820,49 @@ function drawGravityIndicator() {
   ctx.restore();
 }
 
+function drawWindIndicator() {
+  const wind = getWind();
+  const x = GAME_WIDTH - 210;
+  const y = 62;
+  const barWidth = 130;
+
+  ctx.save();
+  ctx.fillStyle = "#e2e8f0";
+  ctx.font = "bold 11px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText(`WIND: ${wind.label} (${Math.round(wind.strength * 100)}%)`, x, y + 10);
+
+  // Wind strength bar background
+  ctx.fillStyle = "#1e293b";
+  ctx.strokeStyle = "#475569";
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(x, y + 18, barWidth, 8);
+  ctx.strokeRect(x, y + 18, barWidth, 8);
+
+  // Wind strength fill
+  if (wind.strength > 0) {
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillRect(x + 1, y + 19, (barWidth - 2) * wind.strength, 6);
+
+    // Animated wind streaks
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.7)";
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 2; i++) {
+      const offset = ((elapsed * (40 + wind.strength * 120) + i * 65) % barWidth);
+      const sy = y + 34 + i * 6;
+      ctx.beginPath();
+      ctx.moveTo(x + offset, sy);
+      ctx.lineTo(x + Math.min(barWidth, offset + 18), sy);
+      ctx.stroke();
+    }
+  }
+
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "11px system-ui, -apple-system, sans-serif";
+  ctx.fillText("[W] or Click Wind", x, y + 50);
+  ctx.restore();
+}
+
 function render() {
   ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
 
@@ -800,6 +872,7 @@ function render() {
   drawVessels();
   drawCrank();
   drawGravityIndicator();
+  drawWindIndicator();
 
   // Compact header title
   ctx.fillStyle = "#f8fafc";
