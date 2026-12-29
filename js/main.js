@@ -48,25 +48,25 @@ const PUZZLE_LAYOUTS = {
       },
       {
         id: "chamber-2",
-        label: "BUFFER",
+        label: "TARGET A",
         x: 555,
         y: 160,
         width: 110,
         height: 160,
         capacity: 90,
         waterLevel: 10,
-        targetLevel: null,
+        targetLevel: 60,
       },
       {
         id: "target",
-        label: "TARGET",
+        label: "TARGET B",
         x: 745,
         y: 280,
         width: 125,
         height: 210,
         capacity: 120,
         waterLevel: 0,
-        targetLevel: 95,
+        targetLevel: 70,
       },
     ],
     connections: [
@@ -134,6 +134,20 @@ function loadPuzzleLayout(layout) {
 }
 
 loadPuzzleLayout(PUZZLE_LAYOUTS.multiVessel);
+
+function isVesselSatisfied(vessel) {
+  return vessel.targetLevel !== null && vessel.waterLevel >= vessel.targetLevel - 0.5;
+}
+
+function getPuzzleStatus() {
+  const targets = vessels.filter((v) => v.targetLevel !== null);
+  const satisfiedCount = targets.filter(isVesselSatisfied).length;
+  return {
+    totalTargets: targets.length,
+    satisfiedCount,
+    completed: targets.length > 0 && satisfiedCount === targets.length,
+  };
+}
 
 function getVesselById(id) {
   return vessels.find((v) => v.id === id) || null;
@@ -579,14 +593,15 @@ function drawVessels() {
       ctx.fillRect(x + innerPad, waterY, innerWidth, 3);
     }
 
-    // Target fill-line indicator (for target vessel)
+    // Target fill-line indicator (for target vessels)
+    const satisfied = isVesselSatisfied(vessel);
     if (targetLevel !== null) {
       const targetRatio = Math.max(0, Math.min(1, targetLevel / capacity));
       const targetY = y + height - innerPad - innerMaxHeight * targetRatio;
       ctx.save();
-      ctx.strokeStyle = "#f59e0b";
+      ctx.strokeStyle = satisfied ? "#10b981" : "#f59e0b";
       ctx.lineWidth = 2;
-      ctx.setLineDash([6, 4]);
+      if (!satisfied) ctx.setLineDash([6, 4]);
       ctx.beginPath();
       ctx.moveTo(x + innerPad, targetY);
       ctx.lineTo(x + width - innerPad, targetY);
@@ -595,24 +610,44 @@ function drawVessels() {
     }
 
     // Container outline
-    ctx.strokeStyle = "#94a3b8";
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = satisfied ? "#10b981" : "#94a3b8";
+    ctx.lineWidth = satisfied ? 3.5 : 3;
     ctx.strokeRect(x, y, width, height);
 
     // Rim cap
-    ctx.fillStyle = "#475569";
+    ctx.fillStyle = satisfied ? "#059669" : "#475569";
     ctx.fillRect(x - 6, y - 6, width + 12, 8);
 
     // Label & water level readout
-    ctx.fillStyle = "#f8fafc";
+    ctx.fillStyle = satisfied ? "#6ee7b7" : "#f8fafc";
     ctx.font = "bold 14px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(label, x + width / 2, y - 16);
+    ctx.fillText(satisfied ? `${label} ✓` : label, x + width / 2, y - 16);
 
-    ctx.fillStyle = "#94a3b8";
+    ctx.fillStyle = satisfied ? "#6ee7b7" : "#94a3b8";
     ctx.font = "13px system-ui, -apple-system, sans-serif";
-    ctx.fillText(`${Math.round(waterLevel)} / ${capacity}`, x + width / 2, y + height + 22);
+    const targetText = targetLevel !== null ? ` / Goal ${targetLevel}` : "";
+    ctx.fillText(`${Math.round(waterLevel)} / ${capacity}${targetText}`, x + width / 2, y + height + 22);
   }
+}
+
+function drawObjectiveHUD() {
+  const status = getPuzzleStatus();
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.font = "bold 14px system-ui, -apple-system, sans-serif";
+  if (status.completed) {
+    ctx.fillStyle = "#10b981";
+    ctx.fillText("LEVEL COMPLETE! Both targets filled", GAME_WIDTH / 2, 98);
+  } else {
+    ctx.fillStyle = "#fbbf24";
+    ctx.fillText(
+      `Objective: Fill both targets (${status.satisfiedCount} / ${status.totalTargets})`,
+      GAME_WIDTH / 2,
+      98
+    );
+  }
+  ctx.restore();
 }
 
 function drawCrank() {
@@ -681,7 +716,9 @@ function render() {
   ctx.fillStyle = "#f8fafc";
   ctx.font = "bold 24px system-ui, -apple-system, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText("KINETIC CLEPSYDRA", GAME_WIDTH / 2, 76);
+  ctx.fillText("KINETIC CLEPSYDRA", GAME_WIDTH / 2, 72);
+
+  drawObjectiveHUD();
 }
 
 function gameLoop(timestamp) {
