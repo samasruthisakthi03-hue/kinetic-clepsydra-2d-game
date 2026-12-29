@@ -135,6 +135,31 @@ function loadPuzzleLayout(layout) {
 
 loadPuzzleLayout(PUZZLE_LAYOUTS.multiVessel);
 
+const GRAVITY_DIRECTIONS = ["DOWN", "LEFT", "UP", "RIGHT"];
+let gravityIndex = 0;
+
+function getGravityDirection() {
+  return GRAVITY_DIRECTIONS[gravityIndex];
+}
+
+function rotateGravity(step = 1) {
+  gravityIndex = (gravityIndex + step + GRAVITY_DIRECTIONS.length) % GRAVITY_DIRECTIONS.length;
+}
+
+function getActiveFlowPair(conn) {
+  const fromVessel = getVesselById(conn.from);
+  const toVessel = getVesselById(conn.to);
+  if (!fromVessel || !toVessel) return null;
+
+  const dir = getGravityDirection();
+  const reversed = dir === "UP" || dir === "LEFT";
+  return {
+    source: reversed ? toVessel : fromVessel,
+    dest: reversed ? fromVessel : toVessel,
+    reversed,
+  };
+}
+
 function isVesselSatisfied(vessel) {
   return vessel.targetLevel !== null && vessel.waterLevel >= vessel.targetLevel - 0.5;
 }
@@ -185,10 +210,9 @@ function toggleGate(index) {
 
 function isConnectionFlowing(conn) {
   if (!conn || !conn.active || conn.blocked || !conn.gateOpen) return false;
-  const fromVessel = getVesselById(conn.from);
-  const toVessel = getVesselById(conn.to);
-  if (!fromVessel || !toVessel) return false;
-  return fromVessel.waterLevel > 0.01 && toVessel.waterLevel < toVessel.capacity - 0.01;
+  const pair = getActiveFlowPair(conn);
+  if (!pair) return false;
+  return pair.source.waterLevel > 0.01 && pair.dest.waterLevel < pair.dest.capacity - 0.01;
 }
 
 function transferWater(fromVessel, toVessel, amount) {
@@ -229,6 +253,10 @@ function getCanvasPoint(clientX, clientY) {
 window.addEventListener("keydown", (e) => {
   if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = true;
   if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = true;
+  if (e.code === "KeyG" || e.code === "Space") {
+    e.preventDefault();
+    rotateGravity(1);
+  }
   if (e.code.startsWith("Digit")) {
     const num = parseInt(e.code.replace("Digit", ""), 10);
     if (num >= 1 && num <= connections.length) {
@@ -244,6 +272,12 @@ window.addEventListener("keyup", (e) => {
 
 canvas.addEventListener("mousedown", (e) => {
   const pt = getCanvasPoint(e.clientX, e.clientY);
+
+  // Check if player clicked the gravity compass
+  if (Math.hypot(pt.x - 102, pt.y - 82) <= 28) {
+    rotateGravity(1);
+    return;
+  }
 
   // Check if player clicked a gate
   for (let i = 0; i < connections.length; i++) {
@@ -332,9 +366,9 @@ function updateClepsydra(dt) {
   const flowBoost = 1 + mechanism.momentum * mechanism.maxFlowBoost;
   for (const conn of connections) {
     if (!isConnectionFlowing(conn)) continue;
-    const fromVessel = getVesselById(conn.from);
-    const toVessel = getVesselById(conn.to);
-    transferWater(fromVessel, toVessel, conn.flowRate * flowBoost * dt);
+    const pair = getActiveFlowPair(conn);
+    if (!pair) continue;
+    transferWater(pair.source, pair.dest, conn.flowRate * flowBoost * dt);
   }
 }
 
@@ -498,12 +532,14 @@ function drawClepsydraMechanism() {
 
     // Animated water stream and droplets when flowing
     const isFlowing = isConnectionFlowing(conn);
+    const pair = getActiveFlowPair(conn);
+    const reversed = pair ? pair.reversed : false;
 
     if (isFlowing) {
       ctx.strokeStyle = "rgba(45, 212, 191, 0.85)";
       ctx.lineWidth = 5;
       ctx.setLineDash([12, 10]);
-      ctx.lineDashOffset = -elapsed * 60;
+      ctx.lineDashOffset = (reversed ? 1 : -1) * elapsed * 60;
       ctx.stroke();
       ctx.setLineDash([]);
 
@@ -515,7 +551,8 @@ function drawClepsydraMechanism() {
 
       ctx.fillStyle = "#99f6e4";
       for (let i = 0; i < 3; i++) {
-        const dist = ((elapsed * 90 + (i * totalLen) / 3) % totalLen);
+        const rawDist = (elapsed * 90 + (i * totalLen) / 3) % totalLen;
+        const dist = reversed ? totalLen - rawDist : rawDist;
         let dx, dy;
         if (dist <= seg1) {
           dx = startX + dist;
@@ -703,6 +740,57 @@ function drawCrank() {
   ctx.fillText("Drag crank or press A / D (← / →)", x, y + radius + 24);
 }
 
+function drawGravityIndicator() {
+  const cx = 102;
+  const cy = 82;
+  const dir = getGravityDirection();
+  const angleMap = {
+    DOWN: Math.PI / 2,
+    LEFT: Math.PI,
+    UP: -Math.PI / 2,
+    RIGHT: 0,
+  };
+  const angle = angleMap[dir];
+
+  ctx.save();
+  ctx.fillStyle = "#1e293b";
+  ctx.strokeStyle = "#2dd4bf";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 22, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Arrow pointing in gravity direction
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+  ctx.strokeStyle = "#f59e0b";
+  ctx.fillStyle = "#f59e0b";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-9, 0);
+  ctx.lineTo(8, 0);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(11, 0);
+  ctx.lineTo(3, -5);
+  ctx.lineTo(3, 5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.fillStyle = "#e2e8f0";
+  ctx.font = "bold 11px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText(`GRAVITY: ${dir}`, cx + 30, cy - 2);
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "11px system-ui, -apple-system, sans-serif";
+  ctx.fillText("[G] or Click to Rotate", cx + 30, cy + 14);
+  ctx.restore();
+}
+
 function render() {
   ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
 
@@ -711,6 +799,7 @@ function render() {
   drawClepsydraMechanism();
   drawVessels();
   drawCrank();
+  drawGravityIndicator();
 
   // Compact header title
   ctx.fillStyle = "#f8fafc";
