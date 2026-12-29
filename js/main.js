@@ -361,8 +361,26 @@ const WIND_PRESETS = [
 ];
 let windPresetIndex = 1;
 
+const windState = {
+  currentStrength: 0.4,
+  label: "BREEZE",
+};
+
 function getWind() {
-  return WIND_PRESETS[windPresetIndex];
+  return windState;
+}
+
+function updateWind(dt) {
+  const base = WIND_PRESETS[windPresetIndex].strength;
+  // Smoothly varying gusts and calmer periods over time
+  const gustWave = 0.22 * Math.sin(elapsed * 0.45) + 0.12 * Math.sin(elapsed * 0.19 + 1.2);
+  const target = Math.max(0, Math.min(1, base + gustWave));
+  windState.currentStrength += (target - windState.currentStrength) * Math.min(1, dt * 2.5);
+
+  if (windState.currentStrength < 0.2) windState.label = "CALM";
+  else if (windState.currentStrength < 0.5) windState.label = "BREEZE";
+  else if (windState.currentStrength < 0.8) windState.label = "STRONG";
+  else windState.label = "GUSTING!";
 }
 
 function cycleWind() {
@@ -379,7 +397,7 @@ const mechanism = {
 
 function updateMomentum(dt) {
   const isCranking = Math.abs(crank.angularVelocity) > 0.1 || crank.isDragging;
-  const windTarget = getWind().strength * 0.45;
+  const windTarget = getWind().currentStrength * 0.45;
 
   if (isCranking) {
     mechanism.momentum = Math.min(1, mechanism.momentum + mechanism.accelRate * dt);
@@ -403,6 +421,7 @@ function updateClepsydra(dt) {
 
 function update(dt) {
   elapsed += dt;
+  updateWind(dt);
   updateCrank(dt);
   updateMomentum(dt);
   updateClepsydra(dt);
@@ -822,15 +841,16 @@ function drawGravityIndicator() {
 
 function drawWindIndicator() {
   const wind = getWind();
+  const strength = wind.currentStrength;
   const x = GAME_WIDTH - 210;
   const y = 62;
   const barWidth = 130;
 
   ctx.save();
-  ctx.fillStyle = "#e2e8f0";
+  ctx.fillStyle = strength >= 0.8 ? "#fbbf24" : "#e2e8f0";
   ctx.font = "bold 11px system-ui, -apple-system, sans-serif";
   ctx.textAlign = "left";
-  ctx.fillText(`WIND: ${wind.label} (${Math.round(wind.strength * 100)}%)`, x, y + 10);
+  ctx.fillText(`WIND: ${wind.label} (${Math.round(strength * 100)}%)`, x, y + 10);
 
   // Wind strength bar background
   ctx.fillStyle = "#1e293b";
@@ -840,15 +860,15 @@ function drawWindIndicator() {
   ctx.strokeRect(x, y + 18, barWidth, 8);
 
   // Wind strength fill
-  if (wind.strength > 0) {
-    ctx.fillStyle = "#38bdf8";
-    ctx.fillRect(x + 1, y + 19, (barWidth - 2) * wind.strength, 6);
+  if (strength > 0.01) {
+    ctx.fillStyle = strength >= 0.8 ? "#f59e0b" : "#38bdf8";
+    ctx.fillRect(x + 1, y + 19, (barWidth - 2) * strength, 6);
 
     // Animated wind streaks
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.7)";
+    ctx.strokeStyle = strength >= 0.8 ? "rgba(251, 191, 36, 0.8)" : "rgba(56, 189, 248, 0.7)";
     ctx.lineWidth = 1.5;
     for (let i = 0; i < 2; i++) {
-      const offset = ((elapsed * (40 + wind.strength * 120) + i * 65) % barWidth);
+      const offset = ((elapsed * (40 + strength * 140) + i * 65) % barWidth);
       const sy = y + 34 + i * 6;
       ctx.beginPath();
       ctx.moveTo(x + offset, sy);
