@@ -10,8 +10,51 @@ canvas.height = GAME_HEIGHT;
 let lastTime = 0;
 let elapsed = 0;
 
+const connections = [
+  {
+    id: "pipe-1",
+    from: "source",
+    to: "chamber",
+    flowRate: 8,
+    active: true,
+  },
+  {
+    id: "pipe-2",
+    from: "chamber",
+    to: "target",
+    flowRate: 6,
+    active: true,
+  },
+];
+
+function getVesselById(id) {
+  return vessels.find((v) => v.id === id) || null;
+}
+
+function transferWater(fromVessel, toVessel, amount) {
+  if (!fromVessel || !toVessel || amount <= 0) return 0;
+  const available = fromVessel.waterLevel;
+  const space = toVessel.capacity - toVessel.waterLevel;
+  const transferred = Math.min(amount, available, space);
+  if (transferred > 0) {
+    fromVessel.waterLevel -= transferred;
+    toVessel.waterLevel += transferred;
+  }
+  return transferred;
+}
+
+function updateClepsydra(dt) {
+  for (const conn of connections) {
+    if (!conn.active) continue;
+    const fromVessel = getVesselById(conn.from);
+    const toVessel = getVesselById(conn.to);
+    transferWater(fromVessel, toVessel, conn.flowRate * dt);
+  }
+}
+
 function update(dt) {
   elapsed += dt;
+  updateClepsydra(dt);
 }
 
 const WALL_WIDTH = 48;
@@ -174,6 +217,70 @@ function drawWallsAndGround() {
   ctx.stroke();
 }
 
+function drawClepsydraMechanism() {
+  for (const conn of connections) {
+    const fromVessel = getVesselById(conn.from);
+    const toVessel = getVesselById(conn.to);
+    if (!fromVessel || !toVessel) continue;
+
+    const startX = fromVessel.x + fromVessel.width;
+    const startY = fromVessel.y + fromVessel.height * 0.72;
+    const endX = toVessel.x;
+    const endY = toVessel.y + toVessel.height * 0.55;
+    const midX = (startX + endX) / 2;
+
+    // Outer pipe casing
+    ctx.save();
+    ctx.strokeStyle = "#475569";
+    ctx.lineWidth = 14;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.lineTo(midX, startY);
+    ctx.lineTo(midX, endY);
+    ctx.lineTo(endX, endY);
+    ctx.stroke();
+
+    // Inner pipe channel
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 8;
+    ctx.stroke();
+
+    // Animated water stream when flowing
+    const isFlowing =
+      conn.active &&
+      fromVessel.waterLevel > 0.01 &&
+      toVessel.waterLevel < toVessel.capacity - 0.01;
+
+    if (isFlowing) {
+      ctx.strokeStyle = "rgba(45, 212, 191, 0.85)";
+      ctx.lineWidth = 5;
+      ctx.setLineDash([12, 10]);
+      ctx.lineDashOffset = -elapsed * 60;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Valve node at pipe midpoint
+    const valveY = (startY + endY) / 2;
+    ctx.fillStyle = "#1e293b";
+    ctx.strokeStyle = isFlowing ? "#2dd4bf" : "#64748b";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(midX, valveY, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Valve crossbar
+    ctx.beginPath();
+    ctx.moveTo(midX - 5, valveY);
+    ctx.lineTo(midX + 5, valveY);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 function drawVessels() {
   for (const vessel of vessels) {
     const { x, y, width, height, capacity, waterLevel, targetLevel, label } = vessel;
@@ -233,7 +340,7 @@ function drawVessels() {
 
     ctx.fillStyle = "#94a3b8";
     ctx.font = "13px system-ui, -apple-system, sans-serif";
-    ctx.fillText(`${waterLevel} / ${capacity}`, x + width / 2, y + height + 22);
+    ctx.fillText(`${Math.round(waterLevel)} / ${capacity}`, x + width / 2, y + height + 22);
   }
 }
 
@@ -242,6 +349,7 @@ function render() {
 
   drawBackground();
   drawWallsAndGround();
+  drawClepsydraMechanism();
   drawVessels();
 
   // Compact header title
