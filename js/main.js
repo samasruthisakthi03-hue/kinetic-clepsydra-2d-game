@@ -145,6 +145,13 @@ function loadPuzzleLayout(layout) {
   obstacles = (layout.obstacles || []).map((o) => ({ ...o }));
 }
 
+function resetPuzzle() {
+  loadPuzzleLayout(PUZZLE_LAYOUTS.multiVessel);
+  gravityIndex = 0;
+  mechanism.momentum = 0;
+  crank.angularVelocity = 0;
+}
+
 loadPuzzleLayout(PUZZLE_LAYOUTS.multiVessel);
 
 const GRAVITY_DIRECTIONS = ["DOWN", "LEFT", "UP", "RIGHT"];
@@ -299,6 +306,9 @@ window.addEventListener("keydown", (e) => {
   }
   if (e.code === "KeyW") {
     cycleWind();
+  }
+  if (e.code === "KeyR") {
+    resetPuzzle();
   }
   if (e.code.startsWith("Digit")) {
     const num = parseInt(e.code.replace("Digit", ""), 10);
@@ -776,11 +786,11 @@ function drawObjectiveHUD() {
   ctx.font = "bold 14px system-ui, -apple-system, sans-serif";
   if (status.completed) {
     ctx.fillStyle = "#10b981";
-    ctx.fillText("LEVEL COMPLETE! Both targets filled", GAME_WIDTH / 2, 98);
+    ctx.fillText("LEVEL COMPLETE! Both targets filled  |  [R] Reset", GAME_WIDTH / 2, 98);
   } else {
     ctx.fillStyle = "#fbbf24";
     ctx.fillText(
-      `Objective: Fill both targets (${status.satisfiedCount} / ${status.totalTargets})`,
+      `Objective: Fill both targets (${status.satisfiedCount} / ${status.totalTargets})  |  [R] Reset`,
       GAME_WIDTH / 2,
       98
     );
