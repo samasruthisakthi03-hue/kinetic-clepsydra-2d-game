@@ -122,15 +122,27 @@ const PUZZLE_LAYOUTS = {
         endRatio: 0.78,
       },
     ],
+    obstacles: [
+      {
+        id: "obs-1",
+        label: "BLOCKED",
+        x: 493,
+        y: 222,
+        width: 24,
+        height: 44,
+      },
+    ],
   },
 };
 
 let vessels = [];
 let connections = [];
+let obstacles = [];
 
 function loadPuzzleLayout(layout) {
   vessels = layout.vessels.map((v) => ({ ...v }));
   connections = layout.connections.map((c) => ({ ...c }));
+  obstacles = (layout.obstacles || []).map((o) => ({ ...o }));
 }
 
 loadPuzzleLayout(PUZZLE_LAYOUTS.multiVessel);
@@ -208,8 +220,36 @@ function toggleGate(index) {
   }
 }
 
+function doesSegmentIntersectRect(x1, y1, x2, y2, rect) {
+  const minX = Math.min(x1, x2);
+  const maxX = Math.max(x1, x2);
+  const minY = Math.min(y1, y2);
+  const maxY = Math.max(y1, y2);
+  return (
+    maxX >= rect.x &&
+    minX <= rect.x + rect.width &&
+    maxY >= rect.y &&
+    minY <= rect.y + rect.height
+  );
+}
+
+function isConnectionBlockedByObstacle(conn) {
+  const pts = getConnectionEndpoints(conn);
+  if (!pts) return false;
+  const { startX, startY, endX, endY } = pts;
+  const midX = (startX + endX) / 2;
+
+  return obstacles.some(
+    (obs) =>
+      doesSegmentIntersectRect(startX, startY, midX, startY, obs) ||
+      doesSegmentIntersectRect(midX, startY, midX, endY, obs) ||
+      doesSegmentIntersectRect(midX, endY, endX, endY, obs)
+  );
+}
+
 function isConnectionFlowing(conn) {
   if (!conn || !conn.active || conn.blocked || !conn.gateOpen) return false;
+  if (isConnectionBlockedByObstacle(conn)) return false;
   const pair = getActiveFlowPair(conn);
   if (!pair) return false;
   return pair.source.waterLevel > 0.01 && pair.dest.waterLevel < pair.dest.capacity - 0.01;
@@ -633,7 +673,8 @@ function drawClepsydraMechanism() {
     // Interactive gate node at pipe midpoint
     const valveY = (startY + endY) / 2;
     const gateIndex = connections.indexOf(conn) + 1;
-    const isClosed = !conn.gateOpen || conn.blocked || !conn.active;
+    const obstacleBlocked = isConnectionBlockedByObstacle(conn);
+    const isClosed = !conn.gateOpen || conn.blocked || !conn.active || obstacleBlocked;
 
     ctx.fillStyle = isClosed ? "#2b161b" : "#1e293b";
     ctx.strokeStyle = isClosed ? "#ef4444" : isFlowing ? "#2dd4bf" : "#64748b";
@@ -926,12 +967,50 @@ function drawTimingIndicator() {
   ctx.restore();
 }
 
+function drawObstacles() {
+  for (const obs of obstacles) {
+    const { x, y, width, height, label } = obs;
+    ctx.save();
+
+    // Hazard block body
+    ctx.fillStyle = "#2b161b";
+    ctx.strokeStyle = "#ef4444";
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(x, y, width, height);
+    ctx.strokeRect(x, y, width, height);
+
+    // Diagonal hazard stripes
+    ctx.beginPath();
+    ctx.rect(x + 2, y + 2, width - 4, height - 4);
+    ctx.clip();
+    ctx.strokeStyle = "rgba(239, 68, 68, 0.55)";
+    ctx.lineWidth = 4;
+    for (let sy = y - width; sy < y + height + width; sy += 10) {
+      ctx.moveTo(x, sy);
+      ctx.lineTo(x + width, sy + width);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    // Obstacle label
+    if (label) {
+      ctx.save();
+      ctx.fillStyle = "#fca5a5";
+      ctx.font = "bold 10px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(label, x + width / 2, y + height + 13);
+      ctx.restore();
+    }
+  }
+}
+
 function render() {
   ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
 
   drawBackground();
   drawWallsAndGround();
   drawClepsydraMechanism();
+  drawObstacles();
   drawVessels();
   drawCrank();
   drawTimingIndicator();
