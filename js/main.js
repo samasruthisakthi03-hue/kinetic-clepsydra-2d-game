@@ -140,8 +140,26 @@ function updateCrank(dt) {
   }
 }
 
+const mechanism = {
+  momentum: 0,
+  gearAngle: 0,
+  accelRate: 1.8,
+  decayRate: 0.65,
+  maxFlowBoost: 2.5,
+};
+
+function updateMomentum(dt) {
+  const isCranking = Math.abs(crank.angularVelocity) > 0.1 || crank.isDragging;
+  if (isCranking) {
+    mechanism.momentum = Math.min(1, mechanism.momentum + mechanism.accelRate * dt);
+  } else {
+    mechanism.momentum = Math.max(0, mechanism.momentum - mechanism.decayRate * dt);
+  }
+  mechanism.gearAngle += (0.2 + mechanism.momentum * 2.8) * dt;
+}
+
 function updateClepsydra(dt) {
-  const flowBoost = 1 + Math.min(2.5, Math.abs(crank.angularVelocity) * 0.6);
+  const flowBoost = 1 + mechanism.momentum * mechanism.maxFlowBoost;
   for (const conn of connections) {
     if (!isConnectionFlowing(conn)) continue;
     const fromVessel = getVesselById(conn.from);
@@ -153,6 +171,7 @@ function updateClepsydra(dt) {
 function update(dt) {
   elapsed += dt;
   updateCrank(dt);
+  updateMomentum(dt);
   updateClepsydra(dt);
 }
 
@@ -246,10 +265,10 @@ function drawBackground() {
   }
   ctx.stroke();
 
-  // Slow-turning background brass gears
-  drawGear(140, 130, 44, 34, 10, elapsed * 0.15, "rgba(217, 119, 6, 0.12)");
-  drawGear(202, 168, 28, 21, 8, -elapsed * 0.24, "rgba(45, 212, 191, 0.10)");
-  drawGear(GAME_WIDTH - 140, 130, 44, 34, 10, -elapsed * 0.15, "rgba(217, 119, 6, 0.12)");
+  // Connected background brass gears driven by mechanism momentum
+  drawGear(140, 130, 44, 34, 10, mechanism.gearAngle * 0.75, "rgba(217, 119, 6, 0.14)");
+  drawGear(202, 168, 28, 21, 8, -mechanism.gearAngle * 1.2, "rgba(45, 212, 191, 0.12)");
+  drawGear(GAME_WIDTH - 140, 130, 44, 34, 10, -mechanism.gearAngle * 0.75, "rgba(217, 119, 6, 0.14)");
 }
 
 function drawWallsAndGround() {
