@@ -18,6 +18,7 @@ const connections = [
     flowRate: 8,
     active: true,
     blocked: false,
+    gateOpen: true,
   },
   {
     id: "pipe-2",
@@ -26,6 +27,7 @@ const connections = [
     flowRate: 6,
     active: true,
     blocked: false,
+    gateOpen: true,
   },
 ];
 
@@ -33,8 +35,29 @@ function getVesselById(id) {
   return vessels.find((v) => v.id === id) || null;
 }
 
+function getGatePosition(conn) {
+  const fromVessel = getVesselById(conn.from);
+  const toVessel = getVesselById(conn.to);
+  if (!fromVessel || !toVessel) return null;
+  const startX = fromVessel.x + fromVessel.width;
+  const startY = fromVessel.y + fromVessel.height * 0.72;
+  const endX = toVessel.x;
+  const endY = toVessel.y + toVessel.height * 0.55;
+  return {
+    x: (startX + endX) / 2,
+    y: (startY + endY) / 2,
+  };
+}
+
+function toggleGate(index) {
+  const conn = connections[index];
+  if (conn) {
+    conn.gateOpen = !conn.gateOpen;
+  }
+}
+
 function isConnectionFlowing(conn) {
-  if (!conn || !conn.active || conn.blocked) return false;
+  if (!conn || !conn.active || conn.blocked || !conn.gateOpen) return false;
   const fromVessel = getVesselById(conn.from);
   const toVessel = getVesselById(conn.to);
   if (!fromVessel || !toVessel) return false;
@@ -79,6 +102,8 @@ function getCanvasPoint(clientX, clientY) {
 window.addEventListener("keydown", (e) => {
   if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = true;
   if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = true;
+  if (e.code === "Digit1") toggleGate(0);
+  if (e.code === "Digit2") toggleGate(1);
 });
 
 window.addEventListener("keyup", (e) => {
@@ -88,6 +113,16 @@ window.addEventListener("keyup", (e) => {
 
 canvas.addEventListener("mousedown", (e) => {
   const pt = getCanvasPoint(e.clientX, e.clientY);
+
+  // Check if player clicked a gate
+  for (let i = 0; i < connections.length; i++) {
+    const gatePos = getGatePosition(connections[i]);
+    if (gatePos && Math.hypot(pt.x - gatePos.x, pt.y - gatePos.y) <= 18) {
+      toggleGate(i);
+      return;
+    }
+  }
+
   const dx = pt.x - crank.x;
   const dy = pt.y - crank.y;
   if (Math.hypot(dx, dy) <= crank.radius + 18) {
@@ -112,8 +147,12 @@ window.addEventListener("mousemove", (e) => {
     crank.angularVelocity = delta * 18;
     crank.lastPointerAngle = pointerAngle;
   } else {
-    const hovering = Math.hypot(dx, dy) <= crank.radius + 18;
-    canvas.style.cursor = hovering ? "grab" : "default";
+    const hoveringCrank = Math.hypot(dx, dy) <= crank.radius + 18;
+    const hoveringGate = connections.some((conn) => {
+      const gatePos = getGatePosition(conn);
+      return gatePos && Math.hypot(pt.x - gatePos.x, pt.y - gatePos.y) <= 18;
+    });
+    canvas.style.cursor = hoveringCrank ? "grab" : hoveringGate ? "pointer" : "default";
   }
 });
 
@@ -402,21 +441,35 @@ function drawClepsydraMechanism() {
       }
     }
 
-    // Valve node at pipe midpoint
+    // Interactive gate node at pipe midpoint
     const valveY = (startY + endY) / 2;
-    ctx.fillStyle = "#1e293b";
-    ctx.strokeStyle = conn.blocked || !conn.active ? "#ef4444" : isFlowing ? "#2dd4bf" : "#64748b";
-    ctx.lineWidth = 2.5;
+    const gateIndex = connections.indexOf(conn) + 1;
+    const isClosed = !conn.gateOpen || conn.blocked || !conn.active;
+
+    ctx.fillStyle = isClosed ? "#2b161b" : "#1e293b";
+    ctx.strokeStyle = isClosed ? "#ef4444" : isFlowing ? "#2dd4bf" : "#64748b";
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(midX, valveY, 11, 0, Math.PI * 2);
+    ctx.arc(midX, valveY, 14, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Valve crossbar
+    // Gate bar: vertical barrier when closed, horizontal open channel when open
     ctx.beginPath();
-    ctx.moveTo(midX - 5, valveY);
-    ctx.lineTo(midX + 5, valveY);
+    if (isClosed) {
+      ctx.moveTo(midX, valveY - 7);
+      ctx.lineTo(midX, valveY + 7);
+    } else {
+      ctx.moveTo(midX - 7, valveY);
+      ctx.lineTo(midX + 7, valveY);
+    }
     ctx.stroke();
+
+    // Gate state & keybind label
+    ctx.fillStyle = isClosed ? "#fca5a5" : "#99f6e4";
+    ctx.font = "bold 11px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(`[${gateIndex}] ${isClosed ? "CLOSED" : "OPEN"}`, midX, valveY - 22);
     ctx.restore();
   }
 }
