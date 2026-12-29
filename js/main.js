@@ -145,15 +145,18 @@ function loadPuzzleLayout(layout) {
   obstacles = (layout.obstacles || []).map((o) => ({ ...o }));
 }
 
+const LEVEL_TIME_LIMIT = 120;
+
 const levelState = {
   score: 0,
-  elapsedTime: 0,
-  completed: false,
+  remainingTime: LEVEL_TIME_LIMIT,
+  status: "playing", // "playing" | "won" | "lost"
   awardedTargets: new Set(),
+  syncScoreAccumulator: 0,
 };
 
 function formatTime(seconds) {
-  const total = Math.floor(seconds);
+  const total = Math.max(0, Math.ceil(seconds));
   const mins = Math.floor(total / 60);
   const secs = total % 60;
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
@@ -165,9 +168,10 @@ function resetPuzzle() {
   mechanism.momentum = 0;
   crank.angularVelocity = 0;
   levelState.score = 0;
-  levelState.elapsedTime = 0;
-  levelState.completed = false;
+  levelState.remainingTime = LEVEL_TIME_LIMIT;
+  levelState.status = "playing";
   levelState.awardedTargets.clear();
+  levelState.syncScoreAccumulator = 0;
 }
 
 loadPuzzleLayout(PUZZLE_LAYOUTS.multiVessel);
@@ -181,6 +185,9 @@ function getGravityDirection() {
 
 function rotateGravity(step = 1) {
   gravityIndex = (gravityIndex + step + GRAVITY_DIRECTIONS.length) % GRAVITY_DIRECTIONS.length;
+  if (levelState.status === "playing") {
+    levelState.score += 10;
+  }
 }
 
 function getActiveFlowPair(conn) {
@@ -500,10 +507,22 @@ function updateClepsydra(dt) {
 }
 
 function updateScoreAndTimer(dt) {
-  if (levelState.completed) return;
+  if (levelState.status !== "playing") return;
 
-  levelState.elapsedTime += dt;
+  levelState.remainingTime = Math.max(0, levelState.remainingTime - dt);
 
+  // Award points for cranking during the Sync Window
+  const isCranking = Math.abs(crank.angularVelocity) > 0.2 || crank.isDragging;
+  if (isCranking && getTimingState().inSync) {
+    levelState.syncScoreAccumulator += 15 * dt;
+    if (levelState.syncScoreAccumulator >= 1) {
+      const pts = Math.floor(levelState.syncScoreAccumulator);
+      levelState.score += pts;
+      levelState.syncScoreAccumulator -= pts;
+    }
+  }
+
+  // Award points for each target vessel satisfied
   for (const vessel of vessels) {
     if (isVesselSatisfied(vessel) && !levelState.awardedTargets.has(vessel.id)) {
       levelState.awardedTargets.add(vessel.id);
@@ -511,20 +530,25 @@ function updateScoreAndTimer(dt) {
     }
   }
 
+  // Check Win / Lose conditions
   const status = getPuzzleStatus();
   if (status.completed) {
-    levelState.completed = true;
-    const timeBonus = Math.max(0, Math.round(300 - levelState.elapsedTime * 3));
+    levelState.status = "won";
+    const timeBonus = Math.round(levelState.remainingTime * 4);
     levelState.score += 500 + timeBonus;
+  } else if (levelState.remainingTime <= 0) {
+    levelState.status = "lost";
   }
 }
 
 function update(dt) {
   elapsed += dt;
   updateWind(dt);
-  updateCrank(dt);
-  updateMomentum(dt);
-  updateClepsydra(dt);
+  if (levelState.status === "playing") {
+    updateCrank(dt);
+    updateMomentum(dt);
+    updateClepsydra(dt);
+  }
   updateScoreAndTimer(dt);
 }
 
@@ -823,10 +847,17 @@ function drawObjectiveHUD() {
   ctx.save();
   ctx.textAlign = "center";
   ctx.font = "bold 14px system-ui, -apple-system, sans-serif";
-  if (status.completed) {
+  if (levelState.status === "won") {
     ctx.fillStyle = "#10b981";
     ctx.fillText(
-      `LEVEL COMPLETE! Score: ${levelState.score}  |  Time: ${formatTime(levelState.elapsedTime)}  |  [R] Reset`,
+      `LEVEL COMPLETE! Score: ${levelState.score}  |  Time Left: ${formatTime(levelState.remainingTime)}  |  [R] Reset`,
+      GAME_WIDTH / 2,
+      98
+    );
+  } else if (levelState.status === "lost") {
+    ctx.fillStyle = "#ef4444";
+    ctx.fillText(
+      `TIME'S UP! Score: ${levelState.score}  |  [R] Retry Level`,
       GAME_WIDTH / 2,
       98
     );
@@ -843,15 +874,58 @@ function drawObjectiveHUD() {
 
 function drawScoreAndTimerHUD() {
   const y = GAME_HEIGHT - GROUND_HEIGHT + 40;
+  const status = getPuzzleStatus();
+  const pct = status.totalTargets > 0 ? Math.round((status.satisfiedCount / status.totalTargets) * 100) : 0;
+
   ctx.save();
   ctx.font = "bold 15px system-ui, -apple-system, sans-serif";
-  ctx.fillStyle = "#e2e8f0";
 
+  ctx.fillStyle = "#e2e8f0";
   ctx.textAlign = "left";
   ctx.fillText(`SCORE: ${levelState.score}`, WALL_WIDTH + 24, y);
 
+  ctx.fillStyle = "#94a3b8";
+  ctx.textAlign = "center";
+  ctx.fillText(`PROGRESS: ${status.satisfiedCount} / ${status.totalTargets} (${pct}%)`, GAME_WIDTH / 2, y);
+
+  ctx.fillStyle = levelState.remainingTime <= 20 ? "#ef4444" : "#e2e8f0";
   ctx.textAlign = "right";
-  ctx.fillText(`TIME: ${formatTime(levelState.elapsedTime)}`, GAME_WIDTH - WALL_WIDTH - 24, y);
+  ctx.fillText(`TIME LEFT: ${formatTime(levelState.remainingTime)}`, GAME_WIDTH - WALL_WIDTH - 24, y);
+  ctx.restore();
+}
+
+function drawGameOverOverlay() {
+  if (levelState.status === "playing") return;
+
+  const isWin = levelState.status === "won";
+  const boxW = 380;
+  const boxH = 140;
+  const boxX = (GAME_WIDTH - boxW) / 2;
+  const boxY = (GAME_HEIGHT - boxH) / 2;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+  ctx.strokeStyle = isWin ? "#10b981" : "#ef4444";
+  ctx.lineWidth = 3;
+  ctx.fillRect(boxX, boxY, boxW, boxH);
+  ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = isWin ? "#10b981" : "#ef4444";
+  ctx.font = "bold 24px system-ui, -apple-system, sans-serif";
+  ctx.fillText(isWin ? "LEVEL COMPLETE!" : "TIME'S UP!", GAME_WIDTH / 2, boxY + 44);
+
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = "16px system-ui, -apple-system, sans-serif";
+  ctx.fillText(
+    `Final Score: ${levelState.score}   |   Time Left: ${formatTime(levelState.remainingTime)}`,
+    GAME_WIDTH / 2,
+    boxY + 80
+  );
+
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "14px system-ui, -apple-system, sans-serif";
+  ctx.fillText("Press [R] to Play Again", GAME_WIDTH / 2, boxY + 114);
   ctx.restore();
 }
 
@@ -1092,6 +1166,7 @@ function render() {
 
   drawObjectiveHUD();
   drawScoreAndTimerHUD();
+  drawGameOverOverlay();
 }
 
 function gameLoop(timestamp) {
