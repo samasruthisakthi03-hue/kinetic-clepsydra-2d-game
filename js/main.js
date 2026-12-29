@@ -53,17 +53,106 @@ function transferWater(fromVessel, toVessel, amount) {
   return transferred;
 }
 
+const crank = {
+  x: 480,
+  y: 135,
+  radius: 30,
+  angle: 0,
+  angularVelocity: 0,
+  isDragging: false,
+  lastPointerAngle: 0,
+};
+
+const keys = {
+  left: false,
+  right: false,
+};
+
+function getCanvasPoint(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: ((clientX - rect.left) / rect.width) * GAME_WIDTH,
+    y: ((clientY - rect.top) / rect.height) * GAME_HEIGHT,
+  };
+}
+
+window.addEventListener("keydown", (e) => {
+  if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = true;
+  if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = true;
+});
+
+window.addEventListener("keyup", (e) => {
+  if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = false;
+  if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = false;
+});
+
+canvas.addEventListener("mousedown", (e) => {
+  const pt = getCanvasPoint(e.clientX, e.clientY);
+  const dx = pt.x - crank.x;
+  const dy = pt.y - crank.y;
+  if (Math.hypot(dx, dy) <= crank.radius + 18) {
+    crank.isDragging = true;
+    crank.lastPointerAngle = Math.atan2(dy, dx);
+    canvas.style.cursor = "grabbing";
+  }
+});
+
+window.addEventListener("mousemove", (e) => {
+  const pt = getCanvasPoint(e.clientX, e.clientY);
+  const dx = pt.x - crank.x;
+  const dy = pt.y - crank.y;
+
+  if (crank.isDragging) {
+    const pointerAngle = Math.atan2(dy, dx);
+    let delta = pointerAngle - crank.lastPointerAngle;
+    if (delta > Math.PI) delta -= Math.PI * 2;
+    if (delta < -Math.PI) delta += Math.PI * 2;
+
+    crank.angle += delta;
+    crank.angularVelocity = delta * 18;
+    crank.lastPointerAngle = pointerAngle;
+  } else {
+    const hovering = Math.hypot(dx, dy) <= crank.radius + 18;
+    canvas.style.cursor = hovering ? "grab" : "default";
+  }
+});
+
+window.addEventListener("mouseup", () => {
+  if (crank.isDragging) {
+    crank.isDragging = false;
+    canvas.style.cursor = "grab";
+  }
+});
+
+function updateCrank(dt) {
+  const keySpeed = 3.2;
+  if (keys.right) {
+    crank.angularVelocity = keySpeed;
+  } else if (keys.left) {
+    crank.angularVelocity = -keySpeed;
+  } else if (!crank.isDragging) {
+    crank.angularVelocity *= Math.pow(0.05, dt);
+    if (Math.abs(crank.angularVelocity) < 0.01) crank.angularVelocity = 0;
+  }
+
+  if (!crank.isDragging) {
+    crank.angle += crank.angularVelocity * dt;
+  }
+}
+
 function updateClepsydra(dt) {
+  const flowBoost = 1 + Math.min(2.5, Math.abs(crank.angularVelocity) * 0.6);
   for (const conn of connections) {
     if (!isConnectionFlowing(conn)) continue;
     const fromVessel = getVesselById(conn.from);
     const toVessel = getVesselById(conn.to);
-    transferWater(fromVessel, toVessel, conn.flowRate * dt);
+    transferWater(fromVessel, toVessel, conn.flowRate * flowBoost * dt);
   }
 }
 
 function update(dt) {
   elapsed += dt;
+  updateCrank(dt);
   updateClepsydra(dt);
 }
 
@@ -376,6 +465,59 @@ function drawVessels() {
   }
 }
 
+function drawCrank() {
+  const { x, y, radius, angle, angularVelocity } = crank;
+  const isActive = Math.abs(angularVelocity) > 0.05 || crank.isDragging;
+
+  // Outer gear ring
+  drawGear(x, y, radius + 8, radius, 12, angle, "#475569");
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+
+  // Crank disc
+  ctx.fillStyle = "#1e293b";
+  ctx.strokeStyle = isActive ? "#2dd4bf" : "#94a3b8";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius - 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Crank arm
+  ctx.strokeStyle = "#f59e0b";
+  ctx.lineWidth = 6;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(radius - 6, 0);
+  ctx.stroke();
+
+  // Center pivot
+  ctx.fillStyle = "#e2e8f0";
+  ctx.beginPath();
+  ctx.arc(0, 0, 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Handle knob
+  ctx.fillStyle = isActive ? "#2dd4bf" : "#f59e0b";
+  ctx.strokeStyle = "#0f172a";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(radius - 6, 0, 7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.restore();
+
+  // Control hint
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "12px system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("Drag crank or press A / D (← / →)", x, y + radius + 24);
+}
+
 function render() {
   ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
 
@@ -383,6 +525,7 @@ function render() {
   drawWallsAndGround();
   drawClepsydraMechanism();
   drawVessels();
+  drawCrank();
 
   // Compact header title
   ctx.fillStyle = "#f8fafc";
