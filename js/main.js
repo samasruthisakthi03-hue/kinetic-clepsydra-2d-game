@@ -145,11 +145,29 @@ function loadPuzzleLayout(layout) {
   obstacles = (layout.obstacles || []).map((o) => ({ ...o }));
 }
 
+const levelState = {
+  score: 0,
+  elapsedTime: 0,
+  completed: false,
+  awardedTargets: new Set(),
+};
+
+function formatTime(seconds) {
+  const total = Math.floor(seconds);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
 function resetPuzzle() {
   loadPuzzleLayout(PUZZLE_LAYOUTS.multiVessel);
   gravityIndex = 0;
   mechanism.momentum = 0;
   crank.angularVelocity = 0;
+  levelState.score = 0;
+  levelState.elapsedTime = 0;
+  levelState.completed = false;
+  levelState.awardedTargets.clear();
 }
 
 loadPuzzleLayout(PUZZLE_LAYOUTS.multiVessel);
@@ -481,12 +499,33 @@ function updateClepsydra(dt) {
   }
 }
 
+function updateScoreAndTimer(dt) {
+  if (levelState.completed) return;
+
+  levelState.elapsedTime += dt;
+
+  for (const vessel of vessels) {
+    if (isVesselSatisfied(vessel) && !levelState.awardedTargets.has(vessel.id)) {
+      levelState.awardedTargets.add(vessel.id);
+      levelState.score += 250;
+    }
+  }
+
+  const status = getPuzzleStatus();
+  if (status.completed) {
+    levelState.completed = true;
+    const timeBonus = Math.max(0, Math.round(300 - levelState.elapsedTime * 3));
+    levelState.score += 500 + timeBonus;
+  }
+}
+
 function update(dt) {
   elapsed += dt;
   updateWind(dt);
   updateCrank(dt);
   updateMomentum(dt);
   updateClepsydra(dt);
+  updateScoreAndTimer(dt);
 }
 
 const WALL_WIDTH = 48;
@@ -786,7 +825,11 @@ function drawObjectiveHUD() {
   ctx.font = "bold 14px system-ui, -apple-system, sans-serif";
   if (status.completed) {
     ctx.fillStyle = "#10b981";
-    ctx.fillText("LEVEL COMPLETE! Both targets filled  |  [R] Reset", GAME_WIDTH / 2, 98);
+    ctx.fillText(
+      `LEVEL COMPLETE! Score: ${levelState.score}  |  Time: ${formatTime(levelState.elapsedTime)}  |  [R] Reset`,
+      GAME_WIDTH / 2,
+      98
+    );
   } else {
     ctx.fillStyle = "#fbbf24";
     ctx.fillText(
@@ -795,6 +838,20 @@ function drawObjectiveHUD() {
       98
     );
   }
+  ctx.restore();
+}
+
+function drawScoreAndTimerHUD() {
+  const y = GAME_HEIGHT - GROUND_HEIGHT + 40;
+  ctx.save();
+  ctx.font = "bold 15px system-ui, -apple-system, sans-serif";
+  ctx.fillStyle = "#e2e8f0";
+
+  ctx.textAlign = "left";
+  ctx.fillText(`SCORE: ${levelState.score}`, WALL_WIDTH + 24, y);
+
+  ctx.textAlign = "right";
+  ctx.fillText(`TIME: ${formatTime(levelState.elapsedTime)}`, GAME_WIDTH - WALL_WIDTH - 24, y);
   ctx.restore();
 }
 
@@ -1034,6 +1091,7 @@ function render() {
   ctx.fillText("KINETIC CLEPSYDRA", GAME_WIDTH / 2, 72);
 
   drawObjectiveHUD();
+  drawScoreAndTimerHUD();
 }
 
 function gameLoop(timestamp) {
