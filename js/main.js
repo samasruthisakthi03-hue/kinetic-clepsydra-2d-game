@@ -18,6 +18,42 @@ const WALL_WIDTH = 48;
 const CEILING_HEIGHT = 36;
 const GROUND_HEIGHT = 64;
 
+const vessels = [
+  {
+    id: "source",
+    label: "SOURCE",
+    x: 140,
+    y: 170,
+    width: 140,
+    height: 240,
+    capacity: 100,
+    waterLevel: 85,
+    targetLevel: null,
+  },
+  {
+    id: "chamber",
+    label: "CHAMBER",
+    x: 410,
+    y: 230,
+    width: 140,
+    height: 210,
+    capacity: 100,
+    waterLevel: 25,
+    targetLevel: null,
+  },
+  {
+    id: "target",
+    label: "TARGET",
+    x: 680,
+    y: 260,
+    width: 140,
+    height: 220,
+    capacity: 100,
+    waterLevel: 0,
+    targetLevel: 75,
+  },
+];
+
 function drawGear(cx, cy, outerRadius, innerRadius, teeth, angle, color) {
   ctx.save();
   ctx.translate(cx, cy);
@@ -138,50 +174,81 @@ function drawWallsAndGround() {
   ctx.stroke();
 }
 
+function drawVessels() {
+  for (const vessel of vessels) {
+    const { x, y, width, height, capacity, waterLevel, targetLevel, label } = vessel;
+    const fillRatio = Math.max(0, Math.min(1, waterLevel / capacity));
+    const innerPad = 4;
+    const innerWidth = width - innerPad * 2;
+    const innerMaxHeight = height - innerPad * 2;
+    const waterHeight = innerMaxHeight * fillRatio;
+    const waterY = y + height - innerPad - waterHeight;
+
+    // Glass container interior
+    ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+    ctx.fillRect(x, y, width, height);
+
+    // Water fill
+    if (waterHeight > 0) {
+      const waterGrad = ctx.createLinearGradient(0, waterY, 0, y + height - innerPad);
+      waterGrad.addColorStop(0, "rgba(45, 212, 191, 0.85)");
+      waterGrad.addColorStop(1, "rgba(13, 148, 136, 0.92)");
+      ctx.fillStyle = waterGrad;
+      ctx.fillRect(x + innerPad, waterY, innerWidth, waterHeight);
+
+      // Water surface highlight
+      ctx.fillStyle = "rgba(153, 246, 228, 0.85)";
+      ctx.fillRect(x + innerPad, waterY, innerWidth, 3);
+    }
+
+    // Target fill-line indicator (for target vessel)
+    if (targetLevel !== null) {
+      const targetRatio = Math.max(0, Math.min(1, targetLevel / capacity));
+      const targetY = y + height - innerPad - innerMaxHeight * targetRatio;
+      ctx.save();
+      ctx.strokeStyle = "#f59e0b";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(x + innerPad, targetY);
+      ctx.lineTo(x + width - innerPad, targetY);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Container outline
+    ctx.strokeStyle = "#94a3b8";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x, y, width, height);
+
+    // Rim cap
+    ctx.fillStyle = "#475569";
+    ctx.fillRect(x - 6, y - 6, width + 12, 8);
+
+    // Label & water level readout
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 14px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(label, x + width / 2, y - 16);
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "13px system-ui, -apple-system, sans-serif";
+    ctx.fillText(`${waterLevel} / ${capacity}`, x + width / 2, y + height + 22);
+  }
+}
+
 function render() {
   ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
 
   drawBackground();
   drawWallsAndGround();
+  drawVessels();
 
-  // Subtle animated clepsydra (water clock) emblem in the center
-  const cx = GAME_WIDTH / 2;
-  const cy = GAME_HEIGHT / 2 - 30;
-  const pulse = 0.5 + 0.5 * Math.sin(elapsed * 2);
-
-  ctx.save();
-  ctx.strokeStyle = "#2dd4bf";
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(cx - 48, cy - 64);
-  ctx.lineTo(cx + 48, cy - 64);
-  ctx.lineTo(cx + 10, cy);
-  ctx.lineTo(cx + 48, cy + 64);
-  ctx.lineTo(cx - 48, cy + 64);
-  ctx.lineTo(cx - 10, cy);
-  ctx.closePath();
-  ctx.stroke();
-
-  // Animated water level in lower chamber
-  ctx.fillStyle = `rgba(45, 212, 191, ${0.25 + 0.2 * pulse})`;
-  ctx.beginPath();
-  ctx.moveTo(cx - 40, cy + 60);
-  ctx.lineTo(cx + 40, cy + 60);
-  ctx.lineTo(cx + 24, cy + 28);
-  ctx.lineTo(cx - 24, cy + 28);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-
-  // Title & status text
+  // Compact header title
   ctx.fillStyle = "#f8fafc";
-  ctx.font = "bold 36px system-ui, -apple-system, sans-serif";
+  ctx.font = "bold 24px system-ui, -apple-system, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText("KINETIC CLEPSYDRA", cx, cy + 120);
-
-  ctx.fillStyle = "#94a3b8";
-  ctx.font = "16px system-ui, -apple-system, sans-serif";
-  ctx.fillText("HTML5 Canvas initialized — Ready to build", cx, cy + 152);
+  ctx.fillText("KINETIC CLEPSYDRA", GAME_WIDTH / 2, 76);
 }
 
 function gameLoop(timestamp) {
